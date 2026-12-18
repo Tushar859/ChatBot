@@ -1,0 +1,15 @@
+# Secrets
+.env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# App data (chat history and saved PDF indexes)
+chatbot.db
+chatbot.db-*
+vectorstores/
+
+# Editor / local tooling
+.claude/
