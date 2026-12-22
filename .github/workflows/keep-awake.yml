@@ -1,0 +1,63 @@
+# Opens the live app every 6 hours so Streamlit Community Cloud doesn't put it to sleep
+# (free apps sleep after 12 hours without visitors). Free on public repositories.
+name: Keep app awake
+
+on:
+  schedule:
+    - cron: "23 */6 * * *" # Every 6 hours. GitHub may start scheduled runs a few hours late.
+  workflow_dispatch: # Adds a "Run workflow" button on the Actions tab for a manual visit.
+
+permissions: {}
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      APP_URL: https://tusharverity.streamlit.app/
+      READY_TEXT: "Answers from your PDFs, checked against their sources" # Shown once the app is running.
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install a headless browser
+        run: |
+          pip install playwright==1.65.2
+          python -m playwright install --with-deps chromium
+
+      - name: Visit the app (and wake it up if it is asleep)
+        shell: python
+        run: |
+          # A plain HTTP request doesn't count as a visit, so open the page in a real browser.
+          import os
+          import sys
+          import time
+
+          from playwright.sync_api import TimeoutError as PlaywrightTimeout
+          from playwright.sync_api import sync_playwright
+
+          url, ready_text = os.environ["APP_URL"], os.environ["READY_TEXT"]
+
+          with sync_playwright() as playwright:
+              page = playwright.chromium.launch().new_page()
+              page.goto(url, timeout=120_000)
+
+              try:
+                  page.get_by_role("button", name="Yes, get this app back up!").click(timeout=20_000)
+                  print("The app was asleep: clicked the wake-up button.")
+              except PlaywrightTimeout:
+                  print("No wake-up button: the app was already awake.")
+
+              deadline = time.monotonic() + 600  # A sleeping app can take several minutes to start.
+              while time.monotonic() < deadline:
+                  # Streamlit Cloud shows the app inside an iframe, so look in every frame.
+                  if any(frame.get_by_text(ready_text).count() > 0 for frame in page.frames):
+                      print(f"The app is running at {url}")
+                      sys.exit(0)
+                  page.wait_for_timeout(5_000)
+
+          # A failed run makes GitHub email the repository owner, so a broken app gets noticed.
+          sys.exit("The app did not start within 10 minutes.")
